@@ -1,12 +1,16 @@
 
 import {
+  Alert,
   Image,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
   ActivityIndicator,
+  Platform,
 } from "react-native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -32,6 +36,15 @@ export default function App() {
   const [livros, setLivros] = useState<Livro[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
+  const [pesquisa, setPesquisa] = useState("");
+
+  const [modalVisivel, setModalVisivel] = useState(false);
+  const [livroEditando, setLivroEditando] = useState<number | null>(null);
+
+  const [titulo, setTitulo] = useState("");
+  const [autor, setAutor] = useState("");
+  const [ano, setAno] = useState("");
+  const [categoria, setCategoria] = useState("");
 
   // BUSCAR LIVROS NA API
   async function carregarLivros() {
@@ -56,16 +69,175 @@ export default function App() {
       }
 
       setLivros(lista);
-
     } catch (error) {
       console.error("Erro ao carregar livros:", error);
       setErro("Não foi possível conectar à API.");
       setLivros([]);
-
     } finally {
       setCarregando(false);
     }
   }
+
+  // ABRIR FORMULÁRIO PARA CADASTRAR
+  function abrirCadastro() {
+    setLivroEditando(null);
+    setTitulo("");
+    setAutor("");
+    setAno("");
+    setCategoria("");
+    setModalVisivel(true);
+  }
+
+  // ABRIR FORMULÁRIO PARA EDITAR
+  function abrirEdicao(livro: Livro) {
+    setLivroEditando(livro.id);
+    setTitulo(livro.titulo);
+    setAutor(livro.autor);
+    setAno(String(livro.ano));
+    setCategoria(livro.categoria);
+    setModalVisivel(true);
+  }
+
+  // CADASTRAR OU ATUALIZAR LIVRO NA API
+  async function salvarLivro() {
+    if (
+      !titulo.trim() ||
+      !autor.trim() ||
+      !ano.trim() ||
+      !categoria.trim()
+    ) {
+      Alert.alert("Atenção", "Preencha todos os campos.");
+      return;
+    }
+
+    const anoNumero = Number(ano);
+
+    if (!Number.isInteger(anoNumero) || anoNumero < 0) {
+      Alert.alert("Atenção", "Digite um ano válido.");
+      return;
+    }
+
+    const dadosLivro = {
+      titulo: titulo.trim(),
+      autor: autor.trim(),
+      ano: anoNumero,
+      categoria: categoria.trim(),
+    };
+
+    try {
+      const editando = livroEditando !== null;
+
+      const resposta = await fetch(
+        editando
+          ? `${API_URL}/livros/${livroEditando}`
+          : `${API_URL}/livros`,
+        {
+          method: editando ? "PUT" : "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(dadosLivro),
+        }
+      );
+
+      if (!resposta.ok) {
+        const mensagem = await resposta.text();
+        throw new Error(
+          mensagem || `Erro HTTP: ${resposta.status}`
+        );
+      }
+
+      setModalVisivel(false);
+
+      Alert.alert(
+        "Sucesso",
+        editando
+          ? "Livro atualizado!"
+          : "Livro cadastrado!"
+      );
+
+      await carregarLivros();
+    } catch (error) {
+      console.error("Erro ao salvar livro:", error);
+
+      Alert.alert(
+        "Erro",
+        "Não foi possível salvar o livro. Confira se a API está funcionando."
+      );
+    }
+  }
+
+
+  
+  // EXCLUIR LIVRO DA API
+  
+async function executarExclusao(livro: Livro) {
+  try {
+    const resposta = await fetch(
+      `${API_URL}/livros/${livro.id}`,
+      {
+        method: "DELETE",
+        headers: {
+          Accept: "application/json",
+        },
+      }
+    );
+
+    const resultado = await resposta.json();
+
+    if (!resposta.ok) {
+      throw new Error(
+        resultado.detail || "Erro ao excluir livro."
+      );
+    }
+
+    await carregarLivros();
+
+    Alert.alert("Sucesso", "Livro excluído com sucesso!");
+  } catch (error) {
+    console.error("Erro ao excluir:", error);
+
+    Alert.alert(
+      "Erro",
+      error instanceof Error
+        ? error.message
+        : "Não foi possível excluir o livro."
+    );
+  }
+}
+
+async function excluirLivro(livro: Livro) {
+  try {
+    const resposta = await fetch(
+      `${API_URL}/livros/${livro.id}`,
+      {
+        method: "DELETE",
+      }
+    );
+
+    if (!resposta.ok) {
+      throw new Error("Erro ao excluir livro");
+    }
+
+    setLivros((listaAtual) =>
+      listaAtual.filter((item) => item.id !== livro.id)
+    );
+
+  } catch (erro) {
+    console.error("Erro ao excluir livro:", erro);
+  }
+}
+
+  // PESQUISAR LIVROS
+  const livrosFiltrados = livros.filter((livro) => {
+    const termo = pesquisa.toLowerCase().trim();
+
+    return (
+      livro.titulo.toLowerCase().includes(termo) ||
+      livro.autor.toLowerCase().includes(termo) ||
+      livro.categoria.toLowerCase().includes(termo)
+    );
+  });
 
   // EXECUTAR QUANDO ABRIR O APLICATIVO
   useEffect(() => {
@@ -75,36 +247,43 @@ export default function App() {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.screen}>
-
         <ScrollView
           style={styles.content}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-
           {/* CABEÇALHO */}
           <View style={styles.header}>
             <View>
               <Text style={styles.logo}>IFMA</Text>
+
               <Text style={styles.title}>
                 Biblioteca IFMA
               </Text>
+
               <Text style={styles.subtitle}>
                 Seu conhecimento começa aqui
               </Text>
             </View>
 
             <View style={styles.notification}>
-              <Text style={styles.notificationIcon}>🔔</Text>
+              <Text style={styles.notificationIcon}>
+                🔔
+              </Text>
             </View>
           </View>
 
           {/* PESQUISA */}
           <View style={styles.searchBox}>
             <Text style={styles.searchIcon}>🔍</Text>
-            <Text style={styles.searchText}>
-              Pesquisar livros, autores, temas...
-            </Text>
+
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Pesquisar livros, autores, temas..."
+              placeholderTextColor="#888888"
+              value={pesquisa}
+              onChangeText={setPesquisa}
+            />
           </View>
 
           {/* BANNER */}
@@ -136,6 +315,16 @@ export default function App() {
             />
           </View>
 
+          {/* CADASTRAR LIVRO */}
+          <TouchableOpacity
+            style={styles.addButton}
+            onPress={abrirCadastro}
+          >
+            <Text style={styles.addButtonText}>
+              ＋ Cadastrar novo livro
+            </Text>
+          </TouchableOpacity>
+
           {/* TÍTULO DOS LIVROS */}
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>
@@ -143,7 +332,7 @@ export default function App() {
             </Text>
 
             <Text style={styles.seeAll}>
-              {livros.length} livros
+              {livrosFiltrados.length} livros
             </Text>
           </View>
 
@@ -153,14 +342,30 @@ export default function App() {
             showsHorizontalScrollIndicator={false}
             style={styles.categoryScroll}
           >
-            <Text style={[styles.category, styles.categoryActive]}>
+            <Text
+              style={[
+                styles.category,
+                styles.categoryActive,
+              ]}
+            >
               Todos
             </Text>
 
-            <Text style={styles.category}>Tecnologia</Text>
-            <Text style={styles.category}>Educação</Text>
-            <Text style={styles.category}>Ciências</Text>
-            <Text style={styles.category}>Gestão</Text>
+            <Text style={styles.category}>
+              Tecnologia
+            </Text>
+
+            <Text style={styles.category}>
+              Educação
+            </Text>
+
+            <Text style={styles.category}>
+              Ciências
+            </Text>
+
+            <Text style={styles.category}>
+              Gestão
+            </Text>
           </ScrollView>
 
           {/* CARREGANDO */}
@@ -198,32 +403,117 @@ export default function App() {
           {/* NENHUM LIVRO */}
           {!carregando &&
             erro === "" &&
-            livros.length === 0 && (
+            livrosFiltrados.length === 0 && (
               <Text style={styles.emptyText}>
-                Nenhum livro encontrado.
+                {pesquisa
+                  ? "Nenhum livro corresponde à pesquisa."
+                  : "Nenhum livro encontrado."}
               </Text>
             )}
 
           {/* LIVROS RECEBIDOS DA API */}
           {!carregando &&
             erro === "" &&
-            livros.map((livro) => (
+            livrosFiltrados.map((livro) => (
               <BookCard
                 key={livro.id}
                 livro={livro}
+                onEditar={() => abrirEdicao(livro)}
+                onExcluir={() => excluirLivro(livro)}
               />
             ))}
-
         </ScrollView>
 
         {/* MENU INFERIOR */}
         <View style={styles.bottomNav}>
-          <NavItem icon="🏠" label="Início" active />
-          <NavItem icon="📖" label="Meus Livros" />
-          <NavItem icon="✍️" label="Empréstimos" />
-          <NavItem icon="👤" label="Perfil" />
+          <NavItem
+            icon="🏠"
+            label="Início"
+            active
+          />
+
+          <NavItem
+            icon="📖"
+            label="Meus Livros"
+          />
+
+          <NavItem
+            icon="✍️"
+            label="Empréstimos"
+          />
+
+          <NavItem
+            icon="👤"
+            label="Perfil"
+          />
         </View>
 
+        {/* MODAL DE CADASTRO E EDIÇÃO */}
+        <Modal
+          visible={modalVisivel}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setModalVisivel(false)}
+        >
+          <View style={styles.modalOverlay}>
+            <View style={styles.modalCard}>
+              <Text style={styles.modalTitle}>
+                {livroEditando !== null
+                  ? "Editar livro"
+                  : "Cadastrar livro"}
+              </Text>
+
+              <TextInput
+                style={styles.formInput}
+                placeholder="Título do livro"
+                value={titulo}
+                onChangeText={setTitulo}
+              />
+
+              <TextInput
+                style={styles.formInput}
+                placeholder="Autor"
+                value={autor}
+                onChangeText={setAutor}
+              />
+
+              <TextInput
+                style={styles.formInput}
+                placeholder="Ano de publicação"
+                value={ano}
+                onChangeText={setAno}
+                keyboardType="numeric"
+              />
+
+              <TextInput
+                style={styles.formInput}
+                placeholder="Categoria"
+                value={categoria}
+                onChangeText={setCategoria}
+              />
+
+              <TouchableOpacity
+                style={styles.saveButton}
+                onPress={salvarLivro}
+              >
+                <Text style={styles.saveButtonText}>
+                  {livroEditando !== null
+                    ? "Salvar alterações"
+                    : "Cadastrar"}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.cancelButton}
+                onPress={() => setModalVisivel(false)}
+              >
+                <Text style={styles.cancelButtonText}>
+                  Cancelar
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
       </View>
     </SafeAreaView>
   );
@@ -232,12 +522,17 @@ export default function App() {
 // CARTÃO DOS LIVROS
 type BookCardProps = {
   livro: Livro;
+  onEditar: () => void;
+  onExcluir: () => void;
 };
 
-function BookCard({ livro }: BookCardProps) {
+function BookCard({
+  livro,
+  onEditar,
+  onExcluir,
+}: BookCardProps) {
   return (
     <View style={styles.bookCard}>
-
       <Image
         source={{
           uri: "https://cdn-icons-png.flaticon.com/512/2232/2232688.png",
@@ -259,8 +554,25 @@ function BookCard({ livro }: BookCardProps) {
         </Text>
       </View>
 
-      <Text style={styles.arrow}>›</Text>
+      <View style={styles.bookActions}>
+        <TouchableOpacity
+          style={styles.editButton}
+          onPress={onEditar}
+        >
+          <Text style={styles.actionButtonText}>
+            Editar
+          </Text>
+        </TouchableOpacity>
 
+        <TouchableOpacity
+          style={styles.deleteButton}
+          onPress={onExcluir}
+        >
+          <Text style={styles.actionButtonText}>
+            Excluir
+          </Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 }
@@ -302,7 +614,6 @@ function NavItem({
 
 // ESTILOS
 const styles = StyleSheet.create({
-
   safe: {
     flex: 1,
     backgroundColor: "#FFFFFF",
@@ -378,9 +689,25 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
 
-  searchText: {
+  searchInput: {
+    flex: 1,
     fontSize: 16,
-    color: "#888888",
+    color: "#222222",
+    paddingVertical: 8,
+  },
+
+  addButton: {
+    backgroundColor: GREEN,
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: "center",
+    marginBottom: 24,
+  },
+
+  addButtonText: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "800",
   },
 
   banner: {
@@ -483,6 +810,7 @@ const styles = StyleSheet.create({
     padding: 14,
     marginBottom: 16,
     minHeight: 118,
+    flexWrap: "wrap",
   },
 
   bookImage: {
@@ -516,11 +844,87 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
 
-  arrow: {
-    fontSize: 40,
-    color: GREEN,
-    fontWeight: "300",
-    marginLeft: 8,
+  bookActions: {
+    width: "100%",
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    marginTop: 12,
+    gap: 8,
+  },
+
+  editButton: {
+    backgroundColor: "#EAF7EF",
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+  },
+
+  deleteButton: {
+    backgroundColor: "#FDECEC",
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+  },
+
+  actionButtonText: {
+    color: DARK_GREEN,
+    fontWeight: "800",
+  },
+
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    padding: 22,
+  },
+
+  modalCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    padding: 22,
+  },
+
+  modalTitle: {
+    fontSize: 23,
+    fontWeight: "900",
+    color: DARK_GREEN,
+    marginBottom: 18,
+  },
+
+  formInput: {
+    borderWidth: 1,
+    borderColor: "#D5D5D5",
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+    marginBottom: 12,
+    color: "#222222",
+  },
+
+  saveButton: {
+    backgroundColor: GREEN,
+    padding: 14,
+    borderRadius: 10,
+    alignItems: "center",
+    marginTop: 6,
+  },
+
+  saveButtonText: {
+    color: "#FFFFFF",
+    fontWeight: "900",
+    fontSize: 16,
+  },
+
+  cancelButton: {
+    padding: 13,
+    alignItems: "center",
+    marginTop: 6,
+  },
+
+  cancelButtonText: {
+    color: "#666666",
+    fontWeight: "700",
   },
 
   loading: {
@@ -606,5 +1010,4 @@ const styles = StyleSheet.create({
     color: GREEN,
     fontWeight: "900",
   },
-
 });
